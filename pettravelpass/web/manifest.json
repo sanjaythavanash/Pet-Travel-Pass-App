@@ -1,11 +1,11 @@
 {
-    "name": "pettravelpass",
-    "short_name": "pettravelpass",
+    "name": "Pet Travel Pass",
+    "short_name": "PetTravelPass",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F6F8F8",
+    "theme_color": "#0F6B6E",
+    "description": "Offline-first Pet Travel Pass app for pet profiles, health records, travel documents, and trip checklists.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
