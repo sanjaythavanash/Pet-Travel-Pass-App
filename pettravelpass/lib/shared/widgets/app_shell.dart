@@ -5,6 +5,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../features/health/presentation/health_documents_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/pets/presentation/pet_list_screen.dart';
+import '../../features/trips/presentation/trips_screen.dart';
 import 'app_destination.dart';
 import 'destination_placeholder_screen.dart';
 
@@ -49,12 +50,7 @@ class _AppShellState extends State<AppShell> {
       HomeScreen(title: AppConstants.appName, onNavigate: _selectDestination),
       const PetListScreen(),
       const HealthDocumentsScreen(),
-      const DestinationPlaceholderScreen(
-        title: 'Trips',
-        description:
-            'Plan upcoming trips and track travel preparation checklists.',
-        icon: Icons.luggage_rounded,
-      ),
+      const TripsScreen(),
       const DestinationPlaceholderScreen(
         title: 'Settings',
         description: 'Configure appearance, manage local offline data, and view help information.',

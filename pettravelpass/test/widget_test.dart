@@ -27,10 +27,8 @@ void main() {
 
     await tester.tap(find.descendant(of: navBar, matching: find.text('Trips')));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Plan upcoming trips and track travel preparation checklists.'),
-      findsOneWidget,
-    );
+    expect(find.text('Coastal Weekend'), findsOneWidget);
+    expect(find.text('Vet Specialist Visit'), findsOneWidget);
   });
 
   testWidgets('wide layout uses NavigationRail without overflow', (
