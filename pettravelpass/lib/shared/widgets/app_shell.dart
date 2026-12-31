@@ -5,9 +5,9 @@ import '../../core/theme/app_spacing.dart';
 import '../../features/health/presentation/health_documents_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/pets/presentation/pet_list_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/trips/presentation/trips_screen.dart';
 import 'app_destination.dart';
-import 'destination_placeholder_screen.dart';
 
 /// Responsive application shell providing a bottom bar on narrow screens
 /// and a navigation rail on tablet/web widths.
@@ -15,10 +15,14 @@ class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     this.initialDestination = AppDestination.home,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
     this.pagesBuilder,
   });
 
   final AppDestination initialDestination;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   /// Optional builder returning the five destination pages in
   /// [AppDestination.values] order. Receives a callback to switch tabs.
@@ -51,10 +55,9 @@ class _AppShellState extends State<AppShell> {
       const PetListScreen(),
       const HealthDocumentsScreen(),
       const TripsScreen(),
-      const DestinationPlaceholderScreen(
-        title: 'Settings',
-        description: 'Configure appearance, manage local offline data, and view help information.',
-        icon: Icons.settings_rounded,
+      SettingsScreen(
+        themeMode: widget.themeMode,
+        onThemeModeChanged: widget.onThemeModeChanged ?? (_) {},
       ),
     ];
   }
