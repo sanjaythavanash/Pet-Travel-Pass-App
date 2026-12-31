@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../features/home/presentation/home_screen.dart';
 import 'app_destination.dart';
 import 'destination_placeholder_screen.dart';
 
@@ -42,29 +43,25 @@ class _AppShellState extends State<AppShell> {
   }
 
   List<Widget> _buildDefaultPages() {
-    return const [
-      DestinationPlaceholderScreen(
-        title: 'Home',
-        description: 'Your upcoming trips, pet readiness overview, and quick actions will appear here.',
-        icon: Icons.home_rounded,
-      ),
-      DestinationPlaceholderScreen(
+    return [
+      HomeScreen(title: AppConstants.appName, onNavigate: _selectDestination),
+      const DestinationPlaceholderScreen(
         title: 'Pets',
         description: 'Manage profiles, photos, breeds, microchip IDs, and owner details.',
         icon: Icons.pets_rounded,
       ),
-      DestinationPlaceholderScreen(
+      const DestinationPlaceholderScreen(
         title: 'Health & Docs',
         description: 'Track vaccinations, vet checks, certificates, and travel documents offline.',
         icon: Icons.medical_services_rounded,
       ),
-      DestinationPlaceholderScreen(
+      const DestinationPlaceholderScreen(
         title: 'Trips',
         description:
             'Plan upcoming trips and track travel preparation checklists.',
         icon: Icons.luggage_rounded,
       ),
-      DestinationPlaceholderScreen(
+      const DestinationPlaceholderScreen(
         title: 'Settings',
         description: 'Configure appearance, manage local offline data, and view help information.',
         icon: Icons.settings_rounded,

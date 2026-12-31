@@ -16,7 +16,8 @@ void main() {
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
 
-    await tester.tap(find.text('Pets'));
+    final navBar = find.byType(NavigationBar);
+    await tester.tap(find.descendant(of: navBar, matching: find.text('Pets')));
     await tester.pumpAndSettle();
     expect(
       find.text(
@@ -25,7 +26,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Trips'));
+    await tester.tap(find.descendant(of: navBar, matching: find.text('Trips')));
     await tester.pumpAndSettle();
     expect(
       find.text('Plan upcoming trips and track travel preparation checklists.'),
