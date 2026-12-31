@@ -4,44 +4,90 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../shared/widgets/app_page_container.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/status_badge.dart';
+import 'pet_form_screen.dart';
 import 'pet_profile_screen.dart';
 import 'pet_sample_data.dart';
 
 /// Responsive pet directory showing populated, loading, or empty states.
-class PetListScreen extends StatelessWidget {
-  const PetListScreen({
-    super.key,
-    this.pets,
-    this.isLoading = false,
-    this.onAddPet,
-  });
+class PetListScreen extends StatefulWidget {
+  const PetListScreen({super.key, this.pets, this.isLoading = false});
 
   final List<SamplePet>? pets;
   final bool isLoading;
-  final VoidCallback? onAddPet;
+
+  @override
+  State<PetListScreen> createState() => _PetListScreenState();
+}
+
+class _PetListScreenState extends State<PetListScreen> {
+  late List<SamplePet> _items;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<SamplePet>.from(widget.pets ?? kSamplePets);
+  }
+
+  Future<void> _openAddPet() async {
+    final created = await Navigator.of(context).push<SamplePet>(
+      MaterialPageRoute<SamplePet>(builder: (_) => const PetFormScreen()),
+    );
+    if (created != null && mounted) {
+      setState(() => _items.add(created));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${created.name} added in memory (temporary UI state).',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openProfile(SamplePet pet) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (profileContext) => PetProfileScreen(
+          pet: pet,
+          onEdit: () async {
+            final updated = await Navigator.of(profileContext).push<SamplePet>(
+              MaterialPageRoute<SamplePet>(
+                builder: (_) => PetFormScreen(initialPet: pet),
+              ),
+            );
+            if (updated != null && mounted) {
+              setState(() {
+                final idx = _items.indexWhere((e) => e.id == updated.id);
+                if (idx >= 0) _items[idx] = updated;
+              });
+              if (profileContext.mounted) {
+                Navigator.of(profileContext).pop();
+              }
+            }
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final items = pets ?? kSamplePets;
-
     return Scaffold(
       appBar: AppBar(title: const Text('Pets')),
-      floatingActionButton: onAddPet == null
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: onAddPet,
-              icon: const Icon(Icons.add),
-              label: const Text('Add pet'),
-            ),
-      body: isLoading
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAddPet,
+        icon: const Icon(Icons.add),
+        label: const Text('Add pet'),
+      ),
+      body: widget.isLoading
           ? const _PetsLoadingView()
-          : items.isEmpty
+          : _items.isEmpty
           ? EmptyStateView(
               icon: Icons.pets_outlined,
               title: 'No pets added yet',
               message: 'Create a profile for your dog, cat, or other companion to manage health records and trips.',
-              actionLabel: onAddPet == null ? null : 'Add pet',
-              onAction: onAddPet,
+              actionLabel: 'Add pet',
+              onAction: _openAddPet,
             )
           : SingleChildScrollView(
               child: AppPageContainer(
@@ -70,19 +116,12 @@ class PetListScreen extends StatelessWidget {
                           spacing: AppSpacing.lg,
                           runSpacing: AppSpacing.lg,
                           children: [
-                            for (final pet in items)
+                            for (final pet in _items)
                               SizedBox(
                                 width: itemWidth,
                                 child: _PetCard(
                                   pet: pet,
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            PetProfileScreen(pet: pet),
-                                      ),
-                                    );
-                                  },
+                                  onTap: () => _openProfile(pet),
                                 ),
                               ),
                           ],
