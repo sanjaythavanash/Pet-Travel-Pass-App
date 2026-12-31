@@ -1,91 +1,88 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/health_record.dart';
+import '../../../data/models/pet.dart';
 import '../../../shared/widgets/app_page_container.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/status_badge.dart';
 import 'pet_form_screen.dart';
 import 'pet_profile_screen.dart';
-import 'pet_sample_data.dart';
 
-/// Responsive pet directory showing populated, loading, or empty states.
+/// Persisted pet directory with local search, species filter, and sorting.
 class PetListScreen extends StatefulWidget {
-  const PetListScreen({super.key, this.pets, this.isLoading = false});
-
-  final List<SamplePet>? pets;
-  final bool isLoading;
+  const PetListScreen({super.key});
 
   @override
   State<PetListScreen> createState() => _PetListScreenState();
 }
 
 class _PetListScreenState extends State<PetListScreen> {
-  late List<SamplePet> _items;
+  final _searchCtrl = TextEditingController();
+  String _speciesFilter = 'All';
+  bool _sortNewest = false;
 
   @override
-  void initState() {
-    super.initState();
-    _items = List<SamplePet>.from(widget.pets ?? kSamplePets);
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
-  Future<void> _openAddPet() async {
-    final created = await Navigator.of(context).push<SamplePet>(
-      MaterialPageRoute<SamplePet>(builder: (_) => const PetFormScreen()),
+  List<Pet> _applyFilters(List<Pet> source) {
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = source.where((pet) {
+      if (_speciesFilter != 'All' && pet.species != _speciesFilter) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return pet.name.toLowerCase().contains(query) ||
+          (pet.breed?.toLowerCase().contains(query) ?? false) ||
+          (pet.microchipId?.toLowerCase().contains(query) ?? false);
+    }).toList();
+
+    filtered.sort(
+      (a, b) => _sortNewest
+          ? b.updatedAt.compareTo(a.updatedAt)
+          : a.name.toLowerCase().compareTo(b.name.toLowerCase()),
     );
-    if (created != null && mounted) {
-      setState(() => _items.add(created));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${created.name} added in memory (temporary UI state).',
-          ),
-        ),
-      );
-    }
+    return filtered;
   }
 
-  Future<void> _openProfile(SamplePet pet) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (profileContext) => PetProfileScreen(
-          pet: pet,
-          onEdit: () async {
-            final updated = await Navigator.of(profileContext).push<SamplePet>(
-              MaterialPageRoute<SamplePet>(
-                builder: (_) => PetFormScreen(initialPet: pet),
-              ),
-            );
-            if (updated != null && mounted) {
-              setState(() {
-                final idx = _items.indexWhere((e) => e.id == updated.id);
-                if (idx >= 0) _items[idx] = updated;
-              });
-              if (profileContext.mounted) {
-                Navigator.of(profileContext).pop();
-              }
-            }
-          },
-        ),
-      ),
-    );
+  void _openAddPet() {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const PetFormScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final allPets = controller.pets;
+    final filtered = _applyFilters(allPets);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Pets')),
+      appBar: AppBar(
+        title: const Text('Pets'),
+        actions: [
+          IconButton(
+            tooltip: _sortNewest
+                ? 'Sort alphabetically'
+                : 'Sort recently updated',
+            icon: const Icon(Icons.sort_rounded),
+            onPressed: () => setState(() => _sortNewest = !_sortNewest),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openAddPet,
         icon: const Icon(Icons.add),
         label: const Text('Add pet'),
       ),
-      body: widget.isLoading
-          ? const _PetsLoadingView()
-          : _items.isEmpty
+      body: allPets.isEmpty
           ? EmptyStateView(
               icon: Icons.pets_outlined,
               title: 'No pets added yet',
-              message: 'Create a profile for your dog, cat, or other companion to manage health records and trips.',
+              message: 'Create a profile for your companion to manage health records, travel documents, and trips offline.',
               actionLabel: 'Add pet',
               onAction: _openAddPet,
             )
@@ -94,40 +91,99 @@ class _PetListScreenState extends State<PetListScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Sample pet profiles (local database added in Phase 3)',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    TextField(
+                      controller: _searchCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: 'Search by name, breed, or microchip',
+                        suffixIcon: _searchCtrl.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.clear),
+                                onPressed: () =>
+                                    setState(() => _searchCtrl.clear()),
+                              ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final columns = AppBreakpoints.gridColumnsForWidth(
-                          constraints.maxWidth,
-                        );
-                        final itemWidth = columns == 1
-                            ? constraints.maxWidth
-                            : (constraints.maxWidth -
-                                      (AppSpacing.lg * (columns - 1))) /
-                                  columns;
-
-                        return Wrap(
-                          spacing: AppSpacing.lg,
-                          runSpacing: AppSpacing.lg,
-                          children: [
-                            for (final pet in _items)
-                              SizedBox(
-                                width: itemWidth,
-                                child: _PetCard(
-                                  pet: pet,
-                                  onTap: () => _openProfile(pet),
-                                ),
-                              ),
-                          ],
-                        );
-                      },
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        for (final species in const [
+                          'All',
+                          'Dog',
+                          'Cat',
+                          'Bird',
+                          'Rabbit',
+                          'Other',
+                        ])
+                          FilterChip(
+                            label: Text(species),
+                            selected: _speciesFilter == species,
+                            onSelected: (_) =>
+                                setState(() => _speciesFilter = species),
+                          ),
+                      ],
                     ),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (filtered.isEmpty)
+                      EmptyStateView(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching pets',
+                        message: 'Try adjusting your search or filter.',
+                        actionLabel: 'Clear filters',
+                        onAction: () => setState(() {
+                          _searchCtrl.clear();
+                          _speciesFilter = 'All';
+                        }),
+                      )
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final columns = AppBreakpoints.gridColumnsForWidth(
+                            constraints.maxWidth,
+                          );
+                          final itemWidth = columns == 1
+                              ? constraints.maxWidth
+                              : (constraints.maxWidth -
+                                        (AppSpacing.lg * (columns - 1))) /
+                                    columns;
+
+                          return Wrap(
+                            spacing: AppSpacing.lg,
+                            runSpacing: AppSpacing.lg,
+                            children: [
+                              for (final pet in filtered)
+                                SizedBox(
+                                  width: itemWidth,
+                                  child: _PetCard(
+                                    pet: pet,
+                                    hasAlert: controller.healthRecords
+                                        .where((r) => r.petId == pet.id)
+                                        .any(
+                                          (r) =>
+                                              r.statusAt() ==
+                                                  ExpiryStatus.expired ||
+                                              r.statusAt() ==
+                                                  ExpiryStatus.dueSoon,
+                                        ),
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              PetProfileScreen(petId: pet.id),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -137,9 +193,14 @@ class _PetListScreenState extends State<PetListScreen> {
 }
 
 class _PetCard extends StatelessWidget {
-  const _PetCard({required this.pet, required this.onTap});
+  const _PetCard({
+    required this.pet,
+    required this.hasAlert,
+    required this.onTap,
+  });
 
-  final SamplePet pet;
+  final Pet pet;
+  final bool hasAlert;
   final VoidCallback onTap;
 
   @override
@@ -200,12 +261,8 @@ class _PetCard extends StatelessWidget {
                 runSpacing: AppSpacing.xs,
                 children: [
                   StatusBadge(
-                    label: pet.vaccinesCurrent
-                        ? 'Vaccines current'
-                        : 'Checkup due',
-                    tone: pet.vaccinesCurrent
-                        ? StatusTone.success
-                        : StatusTone.warning,
+                    label: hasAlert ? 'Checkup due' : 'Records clear',
+                    tone: hasAlert ? StatusTone.warning : StatusTone.success,
                   ),
                   StatusBadge(label: pet.ageSummary, tone: StatusTone.neutral),
                 ],
@@ -213,31 +270,6 @@ class _PetCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PetsLoadingView extends StatelessWidget {
-  const _PetsLoadingView();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
-    return AppPageContainer(
-      child: Column(
-        children: [
-          for (var i = 0; i < 3; i++) ...[
-            Container(
-              height: 112,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: AppRadii.card,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-        ],
       ),
     );
   }

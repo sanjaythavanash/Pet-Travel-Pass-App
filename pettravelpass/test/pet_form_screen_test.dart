@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pettravelpass/core/theme/app_theme.dart';
+import 'package:pettravelpass/data/models/pet.dart';
 import 'package:pettravelpass/features/pets/presentation/pet_form_screen.dart';
-import 'package:pettravelpass/features/pets/presentation/pet_sample_data.dart';
 
 void main() {
   testWidgets('validates required pet name and weight range', (
@@ -38,14 +38,20 @@ void main() {
   testWidgets('edit mode pre-populates pet data and saves', (
     WidgetTester tester,
   ) async {
-    SamplePet? saved;
+    final now = DateTime(2026, 12, 31);
+    final buddy = Pet(
+      id: 'p1',
+      name: 'Buddy',
+      species: 'Dog',
+      breed: 'Golden Retriever',
+      createdAt: now,
+      updatedAt: now,
+    );
+    Pet? saved;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: PetFormScreen(
-          initialPet: kSamplePets.first,
-          onSaved: (pet) => saved = pet,
-        ),
+        home: PetFormScreen(initialPet: buddy, onSaved: (pet) => saved = pet),
       ),
     );
     await tester.pumpAndSettle();

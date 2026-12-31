@@ -1,15 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/pet.dart';
 import '../../../shared/widgets/app_page_container.dart';
-import 'pet_sample_data.dart';
 
-/// Reusable form screen for adding a new pet or editing an existing one.
+/// Reusable form screen for adding or editing a persisted [Pet].
 class PetFormScreen extends StatefulWidget {
   const PetFormScreen({super.key, this.initialPet, this.onSaved});
 
-  final SamplePet? initialPet;
-  final ValueChanged<SamplePet>? onSaved;
+  final Pet? initialPet;
+  final ValueChanged<Pet>? onSaved;
 
   bool get isEditing => initialPet != null;
 
@@ -33,11 +34,12 @@ class _PetFormScreenState extends State<PetFormScreen> {
   late final TextEditingController _microchipController;
   late final TextEditingController _ownerNameController;
   late final TextEditingController _ownerPhoneController;
+  late final TextEditingController _photoRefController;
   late final TextEditingController _notesController;
 
   late String _species;
   DateTime? _dateOfBirth;
-  bool _hasSelectedPlaceholderPhoto = false;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -51,6 +53,7 @@ class _PetFormScreenState extends State<PetFormScreen> {
     _microchipController = TextEditingController(text: pet?.microchipId ?? '');
     _ownerNameController = TextEditingController(text: pet?.ownerName ?? '');
     _ownerPhoneController = TextEditingController(text: pet?.ownerPhone ?? '');
+    _photoRefController = TextEditingController(text: pet?.photoRef ?? '');
     _notesController = TextEditingController(text: pet?.notes ?? '');
     _species = pet != null && _speciesOptions.contains(pet.species)
         ? pet.species
@@ -66,6 +69,7 @@ class _PetFormScreenState extends State<PetFormScreen> {
     _microchipController.dispose();
     _ownerNameController.dispose();
     _ownerPhoneController.dispose();
+    _photoRefController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -88,16 +92,16 @@ class _PetFormScreenState extends State<PetFormScreen> {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
 
+    final now = DateTime.now();
     final weightText = _weightController.text.trim();
     final parsedWeight = weightText.isEmpty ? null : double.parse(weightText);
 
-    final result = SamplePet(
-      id:
-          widget.initialPet?.id ??
-          'temp-${DateTime.now().microsecondsSinceEpoch}',
+    final pet = Pet(
+      id: widget.initialPet?.id ?? 'pet-${now.microsecondsSinceEpoch}',
       name: _nameController.text.trim(),
       species: _species,
       breed: _optionalText(_breedController),
@@ -106,12 +110,32 @@ class _PetFormScreenState extends State<PetFormScreen> {
       microchipId: _optionalText(_microchipController),
       ownerName: _optionalText(_ownerNameController),
       ownerPhone: _optionalText(_ownerPhoneController),
+      photoRef: _optionalText(_photoRefController),
       notes: _optionalText(_notesController),
-      vaccinesCurrent: widget.initialPet?.vaccinesCurrent ?? true,
+      createdAt: widget.initialPet?.createdAt ?? now,
+      updatedAt: now,
     );
 
-    widget.onSaved?.call(result);
-    Navigator.of(context).maybePop(result);
+    try {
+      final controller = AppScope.maybeOf(context);
+      if (controller != null) {
+        await controller.savePet(pet);
+      }
+      widget.onSaved?.call(pet);
+      if (mounted) {
+        Navigator.of(context).maybePop(pet);
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save pet: $error')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
@@ -130,72 +154,9 @@ class _PetFormScreenState extends State<PetFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Fields marked with * are required. Saved in memory until local database integration.',
+                  'Fields marked with * are required. Data is saved locally on this device or browser.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Wrap(
-                      spacing: AppSpacing.lg,
-                      runSpacing: AppSpacing.md,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        CircleAvatar(
-                          radius: 34,
-                          backgroundColor: scheme.primaryContainer,
-                          foregroundColor: scheme.onPrimaryContainer,
-                          child: Icon(
-                            _hasSelectedPlaceholderPhoto
-                                ? Icons.check_circle_outline
-                                : Icons.pets_rounded,
-                            size: 32,
-                          ),
-                        ),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 360),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Pet photo',
-                                style: theme.textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: AppSpacing.xxs),
-                              Text(
-                                _hasSelectedPlaceholderPhoto
-                                    ? 'Placeholder photo selected (local file storage arrives in Phase 4).'
-                                    : 'Optional photo preview. Local file picker support is added per platform in Phase 4.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _hasSelectedPlaceholderPhoto =
-                                  !_hasSelectedPlaceholderPhoto;
-                            });
-                          },
-                          icon: Icon(
-                            _hasSelectedPlaceholderPhoto
-                                ? Icons.close
-                                : Icons.add_a_photo_outlined,
-                          ),
-                          label: Text(
-                            _hasSelectedPlaceholderPhoto
-                                ? 'Clear preview'
-                                : 'Select preview',
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -216,7 +177,7 @@ class _PetFormScreenState extends State<PetFormScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
-                              return 'Please enter your pet\'s name.';
+                              return "Please enter your pet's name.";
                             }
                             return null;
                           },
@@ -258,15 +219,15 @@ class _PetFormScreenState extends State<PetFormScreen> {
                                   : IconButton(
                                       tooltip: 'Clear date',
                                       icon: const Icon(Icons.clear),
-                                      onPressed: () {
-                                        setState(() => _dateOfBirth = null);
-                                      },
+                                      onPressed: () =>
+                                          setState(() => _dateOfBirth = null),
                                     ),
                             ),
                             child: Text(
-                              _dateOfBirth == null
-                                  ? 'Tap to select'
-                                  : '${_dateOfBirth!.year}-${_dateOfBirth!.month.toString().padLeft(2, '0')}-${_dateOfBirth!.day.toString().padLeft(2, '0')}',
+                              ModelDates.formatDisplay(
+                                _dateOfBirth,
+                                fallback: 'Tap to select',
+                              ),
                               style: theme.textTheme.bodyLarge?.copyWith(
                                 color: _dateOfBirth == null
                                     ? scheme.onSurfaceVariant
@@ -304,6 +265,16 @@ class _PetFormScreenState extends State<PetFormScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Microchip ID',
                             hintText: 'Optional 15-digit ISO microchip',
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _photoRefController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Photo label / local reference',
+                            hintText:
+                                'Optional note (Web stores metadata only)',
                           ),
                         ),
                       ],
@@ -359,11 +330,13 @@ class _PetFormScreenState extends State<PetFormScreen> {
                   alignment: WrapAlignment.end,
                   children: [
                     OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.of(context).maybePop(),
                       child: const Text('Cancel'),
                     ),
                     FilledButton.icon(
-                      onPressed: _save,
+                      onPressed: _saving ? null : _save,
                       icon: const Icon(Icons.save_outlined),
                       label: Text(
                         widget.isEditing ? 'Save changes' : 'Add pet',

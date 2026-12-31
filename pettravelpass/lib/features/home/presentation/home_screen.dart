@@ -1,26 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/health_record.dart';
+import '../../../data/models/pet.dart';
 import '../../../shared/widgets/app_destination.dart';
 import '../../../shared/widgets/app_page_container.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/status_badge.dart';
+import '../../pets/presentation/pet_profile_screen.dart';
 
-/// Home dashboard UI presenting pet summaries, travel readiness, and quick
-/// navigation actions using temporary sample data (before Phase 3 storage).
+/// Live offline-backed home dashboard summarizing pets, trips, and alerts.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({
-    super.key,
-    required this.title,
-    this.onNavigate,
-    this.showSampleData = true,
-  });
+  const HomeScreen({super.key, required this.title, this.onNavigate});
 
   final String title;
   final ValueChanged<AppDestination>? onNavigate;
-  final bool showSampleData;
 
   void _go(AppDestination destination) {
     onNavigate?.call(destination);
@@ -28,7 +25,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
     final theme = Theme.of(context);
+    final pets = controller.pets;
+    final trips = controller.trips;
+    final alertCount = controller.upcomingAlertCount();
 
     return Scaffold(
       appBar: AppBar(
@@ -51,18 +52,38 @@ class HomeScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _WelcomeBanner(
+                    petCount: pets.length,
+                    tripCount: trips.length,
+                    alertCount: alertCount,
                     onPlanTrip: () => _go(AppDestination.trips),
                     onViewPets: () => _go(AppDestination.pets),
                   ),
                   const SizedBox(height: AppSpacing.xl),
-                  if (!showSampleData) ...[
+                  if (pets.isEmpty) ...[
                     Card(
                       child: EmptyStateView(
                         icon: Icons.pets_outlined,
                         title: 'Start your travel pass',
-                        message: 'Add your first pet to track vaccinations, travel documents, and trip checklists offline.',
-                        actionLabel: 'Go to Pets',
+                        message: 'Add your first pet to track vaccinations, travel documents, and trip checklists offline, or load sample data to explore.',
+                        actionLabel: 'Add your first pet',
                         onAction: () => _go(AppDestination.pets),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Center(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await controller.loadDemoData();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Sample data loaded locally.'),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: const Text('Load sample data to explore'),
                       ),
                     ),
                   ] else if (isWide) ...[
@@ -71,7 +92,7 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           flex: 3,
-                          child: _UpcomingTripCard(
+                          child: _NextTripCard(
                             onOpenTrips: () => _go(AppDestination.trips),
                           ),
                         ),
@@ -83,29 +104,25 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                   ] else ...[
-                    _UpcomingTripCard(
-                      onOpenTrips: () => _go(AppDestination.trips),
-                    ),
+                    _NextTripCard(onOpenTrips: () => _go(AppDestination.trips)),
                     const SizedBox(height: AppSpacing.lg),
                     _QuickActionsCard(onNavigate: _go),
                   ],
-                  if (showSampleData) ...[
+                  if (pets.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.xl),
                     SectionHeader(
-                      title: 'Pets overview (sample data)',
+                      title: 'Your pets',
                       actionLabel: 'View all',
                       onAction: () => _go(AppDestination.pets),
                     ),
-                    _PetSummaryGrid(onOpenPets: () => _go(AppDestination.pets)),
+                    _PetSummaryGrid(pets: pets.take(4).toList()),
                     const SizedBox(height: AppSpacing.xl),
                     SectionHeader(
-                      title: 'Upcoming reminders (sample)',
+                      title: 'Health & expiry alerts',
                       actionLabel: 'Open Health',
                       onAction: () => _go(AppDestination.health),
                     ),
-                    _ReminderSummaryCard(
-                      onOpenHealth: () => _go(AppDestination.health),
-                    ),
+                    _AlertsCard(onOpenHealth: () => _go(AppDestination.health)),
                   ],
                   const SizedBox(height: AppSpacing.xl),
                   Text(
@@ -127,8 +144,17 @@ class HomeScreen extends StatelessWidget {
 }
 
 class _WelcomeBanner extends StatelessWidget {
-  const _WelcomeBanner({required this.onPlanTrip, required this.onViewPets});
+  const _WelcomeBanner({
+    required this.petCount,
+    required this.tripCount,
+    required this.alertCount,
+    required this.onPlanTrip,
+    required this.onViewPets,
+  });
 
+  final int petCount;
+  final int tripCount;
+  final int alertCount;
   final VoidCallback onPlanTrip;
   final VoidCallback onViewPets;
 
@@ -154,10 +180,29 @@ class _WelcomeBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const StatusBadge(
-                  label: 'Offline-first',
-                  tone: StatusTone.info,
-                  icon: Icons.offline_pin_outlined,
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    const StatusBadge(
+                      label: 'Offline-first',
+                      tone: StatusTone.info,
+                      icon: Icons.offline_pin_outlined,
+                    ),
+                    StatusBadge(
+                      label: '$petCount pets',
+                      tone: StatusTone.neutral,
+                    ),
+                    StatusBadge(
+                      label: '$tripCount trips',
+                      tone: StatusTone.neutral,
+                    ),
+                    if (alertCount > 0)
+                      StatusBadge(
+                        label: '$alertCount alerts',
+                        tone: StatusTone.warning,
+                      ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -168,7 +213,7 @@ class _WelcomeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Keep pet profiles, health records, travel documents, and checklists organized on this device.',
+                  'All pet profiles, health records, travel documents, and checklists stay stored locally on this device.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
                   ),
@@ -198,14 +243,44 @@ class _WelcomeBanner extends StatelessWidget {
   }
 }
 
-class _UpcomingTripCard extends StatelessWidget {
-  const _UpcomingTripCard({required this.onOpenTrips});
+class _NextTripCard extends StatelessWidget {
+  const _NextTripCard({required this.onOpenTrips});
 
   final VoidCallback onOpenTrips;
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
     final theme = Theme.of(context);
+    final trip = controller.trips.firstOrNull;
+
+    if (trip == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Upcoming trip', style: theme.textTheme.titleMedium),
+              const SizedBox(height: AppSpacing.sm),
+              const Text('No trips planned yet. Start one with a checklist.'),
+              const SizedBox(height: AppSpacing.md),
+              FilledButton.tonalIcon(
+                onPressed: onOpenTrips,
+                icon: const Icon(Icons.add),
+                label: const Text('Create trip'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final items = controller.checklistForTrip(trip.id);
+    final done = items.where((i) => i.isCompleted).length;
+    final progress = controller.tripProgress(trip.id);
+    final pct = (progress * 100).round();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -225,14 +300,20 @@ class _UpcomingTripCard extends StatelessWidget {
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                const StatusBadge(label: '75% ready', tone: StatusTone.warning),
+                StatusBadge(
+                  label: '$pct% ready',
+                  tone: pct == 100 ? StatusTone.success : StatusTone.warning,
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            Text('Coastal Weekend — Goa', style: theme.textTheme.titleLarge),
+            Text(
+              '${trip.title} — ${trip.destination}',
+              style: theme.textTheme.titleLarge,
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Car • Sample dates: Jan 18 – Jan 21 • Buddy (Golden Retriever)',
+              '${trip.travelMode} • ${ModelDates.formatDisplay(trip.startDate)} – ${ModelDates.formatDisplay(trip.endDate)} • ${controller.petNameById(trip.petId)}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -240,15 +321,14 @@ class _UpcomingTripCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             ClipRRect(
               borderRadius: AppRadii.badge,
-              child: const LinearProgressIndicator(value: 0.75, minHeight: 8),
+              child: LinearProgressIndicator(value: progress, minHeight: 8),
             ),
             const SizedBox(height: AppSpacing.sm),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
                   child: Text(
-                    '6 of 8 checklist items complete',
+                    '$done of ${items.length} checklist items complete',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -288,25 +368,37 @@ class _QuickActionsCard extends StatelessWidget {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: [
-                _QuickActionChip(
-                  icon: Icons.pets_outlined,
-                  label: 'Pets',
-                  onTap: () => onNavigate(AppDestination.pets),
+                ActionChip(
+                  avatar: const Icon(
+                    Icons.pets_outlined,
+                    size: AppIconSizes.sm,
+                  ),
+                  label: const Text('Pets'),
+                  onPressed: () => onNavigate(AppDestination.pets),
                 ),
-                _QuickActionChip(
-                  icon: Icons.vaccines_outlined,
-                  label: 'Vaccinations',
-                  onTap: () => onNavigate(AppDestination.health),
+                ActionChip(
+                  avatar: const Icon(
+                    Icons.vaccines_outlined,
+                    size: AppIconSizes.sm,
+                  ),
+                  label: const Text('Health'),
+                  onPressed: () => onNavigate(AppDestination.health),
                 ),
-                _QuickActionChip(
-                  icon: Icons.description_outlined,
-                  label: 'Documents',
-                  onTap: () => onNavigate(AppDestination.health),
+                ActionChip(
+                  avatar: const Icon(
+                    Icons.luggage_outlined,
+                    size: AppIconSizes.sm,
+                  ),
+                  label: const Text('Trips'),
+                  onPressed: () => onNavigate(AppDestination.trips),
                 ),
-                _QuickActionChip(
-                  icon: Icons.checklist_outlined,
-                  label: 'Checklists',
-                  onTap: () => onNavigate(AppDestination.trips),
+                ActionChip(
+                  avatar: const Icon(
+                    Icons.settings_outlined,
+                    size: AppIconSizes.sm,
+                  ),
+                  label: const Text('Backups'),
+                  onPressed: () => onNavigate(AppDestination.settings),
                 ),
               ],
             ),
@@ -317,49 +409,14 @@ class _QuickActionsCard extends StatelessWidget {
   }
 }
 
-class _QuickActionChip extends StatelessWidget {
-  const _QuickActionChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ActionChip(
-      avatar: Icon(icon, size: AppIconSizes.sm),
-      label: Text(label),
-      onPressed: onTap,
-    );
-  }
-}
-
 class _PetSummaryGrid extends StatelessWidget {
-  const _PetSummaryGrid({required this.onOpenPets});
+  const _PetSummaryGrid({required this.pets});
 
-  final VoidCallback onOpenPets;
+  final List<Pet> pets;
 
   @override
   Widget build(BuildContext context) {
-    final samplePets = const [
-      (
-        name: 'Buddy',
-        subtitle: 'Dog • Golden Retriever • 3 yrs',
-        badge: 'Vaccines current',
-        tone: StatusTone.success,
-      ),
-      (
-        name: 'Luna',
-        subtitle: 'Cat • British Shorthair • 2 yrs',
-        badge: 'Checkup due soon',
-        tone: StatusTone.warning,
-      ),
-    ];
-
+    final controller = AppScope.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= AppBreakpoints.compact ? 2 : 1;
@@ -371,18 +428,47 @@ class _PetSummaryGrid extends StatelessWidget {
           spacing: AppSpacing.lg,
           runSpacing: AppSpacing.lg,
           children: [
-            for (final pet in samplePets)
+            for (final pet in pets)
               SizedBox(
                 width: itemWidth,
                 child: Card(
                   child: ListTile(
-                    onTap: onOpenPets,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PetProfileScreen(petId: pet.id),
+                        ),
+                      );
+                    },
                     leading: CircleAvatar(
-                      child: Text(pet.name.characters.first),
+                      child: Text(pet.name.characters.first.toUpperCase()),
                     ),
                     title: Text(pet.name),
-                    subtitle: Text(pet.subtitle),
-                    trailing: StatusBadge(label: pet.badge, tone: pet.tone),
+                    subtitle: Text(
+                      '${pet.species} • ${pet.breed ?? 'Breed not set'}',
+                    ),
+                    trailing: StatusBadge(
+                      label:
+                          controller.healthRecords
+                              .where((r) => r.petId == pet.id)
+                              .any(
+                                (r) =>
+                                    r.statusAt() == ExpiryStatus.expired ||
+                                    r.statusAt() == ExpiryStatus.dueSoon,
+                              )
+                          ? 'Review'
+                          : 'Ready',
+                      tone:
+                          controller.healthRecords
+                              .where((r) => r.petId == pet.id)
+                              .any(
+                                (r) =>
+                                    r.statusAt() == ExpiryStatus.expired ||
+                                    r.statusAt() == ExpiryStatus.dueSoon,
+                              )
+                          ? StatusTone.warning
+                          : StatusTone.success,
+                    ),
                   ),
                 ),
               ),
@@ -393,37 +479,68 @@ class _PetSummaryGrid extends StatelessWidget {
   }
 }
 
-class _ReminderSummaryCard extends StatelessWidget {
-  const _ReminderSummaryCard({required this.onOpenHealth});
+class _AlertsCard extends StatelessWidget {
+  const _AlertsCard({required this.onOpenHealth});
 
   final VoidCallback onOpenHealth;
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final alerts =
+        <(String title, String subtitle, StatusTone tone, String badge)>[];
+
+    for (final r in controller.healthRecords) {
+      final status = r.statusAt();
+      if (status == ExpiryStatus.expired || status == ExpiryStatus.dueSoon) {
+        alerts.add((
+          '${r.title} — ${controller.petNameById(r.petId)}',
+          'Expiry: ${ModelDates.formatDisplay(r.expiryDate)}',
+          status == ExpiryStatus.expired
+              ? StatusTone.danger
+              : StatusTone.warning,
+          status == ExpiryStatus.expired ? 'Expired' : 'Due soon',
+        ));
+      }
+    }
+    for (final d in controller.documents) {
+      final status = d.statusAt();
+      if (status == ExpiryStatus.expired || status == ExpiryStatus.dueSoon) {
+        alerts.add((
+          '${d.title} — ${controller.petNameById(d.petId)}',
+          'Expiry: ${ModelDates.formatDisplay(d.expiryDate)}',
+          status == ExpiryStatus.expired
+              ? StatusTone.danger
+              : StatusTone.warning,
+          status == ExpiryStatus.expired ? 'Expired' : 'Due soon',
+        ));
+      }
+    }
+
+    if (alerts.isEmpty) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.verified_outlined),
+          title: const Text('All recorded dates look clear'),
+          subtitle: const Text('No upcoming expiries in the next 30 days.'),
+          onTap: onOpenHealth,
+        ),
+      );
+    }
+
     return Card(
       child: Column(
         children: [
-          ListTile(
-            leading: const Icon(Icons.event_available_outlined),
-            title: const Text('Rabies booster — Buddy'),
-            subtitle: const Text('Sample record • Valid until Aug 2027'),
-            trailing: const StatusBadge(
-              label: 'Valid',
-              tone: StatusTone.success,
+          for (var i = 0; i < alerts.length; i++) ...[
+            ListTile(
+              leading: const Icon(Icons.warning_amber_rounded),
+              title: Text(alerts[i].$1),
+              subtitle: Text(alerts[i].$2),
+              trailing: StatusBadge(label: alerts[i].$4, tone: alerts[i].$3),
+              onTap: onOpenHealth,
             ),
-            onTap: onOpenHealth,
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.warning_amber_rounded),
-            title: const Text('Fit-to-travel certificate — Luna'),
-            subtitle: const Text('Sample reminder • Recommended before trip'),
-            trailing: const StatusBadge(
-              label: 'Due soon',
-              tone: StatusTone.warning,
-            ),
-            onTap: onOpenHealth,
-          ),
+            if (i < alerts.length - 1) const Divider(),
+          ],
         ],
       ),
     );

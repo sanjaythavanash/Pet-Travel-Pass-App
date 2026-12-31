@@ -1,20 +1,75 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/health_record.dart';
+import '../../../data/models/pet.dart';
 import '../../../shared/widgets/app_page_container.dart';
 import '../../../shared/widgets/status_badge.dart';
-import 'pet_sample_data.dart';
+import 'pet_form_screen.dart';
 
-/// Displays a pet's identity, owner details, and digital travel pass preview.
+/// Displays a persisted pet's identity, owner details, and travel pass card.
 class PetProfileScreen extends StatelessWidget {
-  const PetProfileScreen({super.key, required this.pet, this.onEdit});
+  const PetProfileScreen({super.key, required this.petId});
 
-  final SamplePet pet;
-  final VoidCallback? onEdit;
+  final String petId;
+
+  Future<void> _confirmDelete(BuildContext context, Pet pet) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete ${pet.name}?'),
+        content: const Text(
+          'This will also remove all health records, travel documents, trips, and checklists linked to this pet from local storage.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await AppScope.of(context).deletePet(pet.id);
+      if (context.mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${pet.name} removed from local storage.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final pet = controller.pets.where((p) => p.id == petId).firstOrNull;
+    if (pet == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Pet profile')),
+        body: const Center(child: Text('Pet not found.')),
+      );
+    }
+
+    final healthRecords = controller.healthRecords
+        .where((r) => r.petId == pet.id)
+        .toList();
+    final hasIssue = healthRecords.any(
+      (r) =>
+          r.statusAt() == ExpiryStatus.expired ||
+          r.statusAt() == ExpiryStatus.dueSoon,
+    );
+    final docsCount = controller.documents
+        .where((d) => d.petId == pet.id)
+        .length;
+    final tripsCount = controller.trips.where((t) => t.petId == pet.id).length;
+
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
@@ -22,12 +77,22 @@ class PetProfileScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(pet.name),
         actions: [
-          if (onEdit != null)
-            IconButton(
-              tooltip: 'Edit pet',
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined),
-            ),
+          IconButton(
+            tooltip: 'Edit pet',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PetFormScreen(initialPet: pet),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: 'Delete pet',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(context, pet),
+          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -36,7 +101,6 @@ class PetProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Digital Travel Pass preview card
               Container(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 decoration: BoxDecoration(
@@ -85,18 +149,35 @@ class PetProfileScreen extends StatelessWidget {
                           ),
                         ),
                         StatusBadge(
-                          label: pet.vaccinesCurrent
-                              ? 'Vaccines current'
-                              : 'Review needed',
-                          tone: pet.vaccinesCurrent
-                              ? StatusTone.success
-                              : StatusTone.warning,
+                          label: hasIssue ? 'Review needed' : 'Ready',
+                          tone: hasIssue
+                              ? StatusTone.warning
+                              : StatusTone.success,
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.lg),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        StatusBadge(
+                          label: '${healthRecords.length} health records',
+                          tone: StatusTone.info,
+                        ),
+                        StatusBadge(
+                          label: '$docsCount documents',
+                          tone: StatusTone.info,
+                        ),
+                        StatusBadge(
+                          label: '$tripsCount trips',
+                          tone: StatusTone.info,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
                     Text(
-                      'DIGITAL PET TRAVEL PASS • SAMPLE',
+                      'DIGITAL PET TRAVEL PASS',
                       style: theme.textTheme.labelSmall?.copyWith(
                         letterSpacing: 1.0,
                         color: scheme.onPrimaryContainer.withValues(
@@ -147,7 +228,7 @@ class PetProfileScreen extends StatelessWidget {
                       label: 'Age / Date of birth',
                       value: pet.dateOfBirth == null
                           ? 'Not added'
-                          : '${pet.ageSummary} (${_formatDate(pet.dateOfBirth!)})',
+                          : '${pet.ageSummary} (${ModelDates.formatDisplay(pet.dateOfBirth)})',
                     ),
                     _DetailRow(
                       icon: Icons.monitor_weight_outlined,
@@ -161,6 +242,12 @@ class PetProfileScreen extends StatelessWidget {
                       label: 'Microchip ID',
                       value: pet.microchipId ?? 'Not added',
                     ),
+                    if (pet.photoRef != null && pet.photoRef!.isNotEmpty)
+                      _DetailRow(
+                        icon: Icons.image_outlined,
+                        label: 'Photo reference',
+                        value: pet.photoRef!,
+                      ),
                   ],
                 ),
               ),
@@ -219,12 +306,6 @@ class PetProfileScreen extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _formatDate(DateTime date) {
-    final m = date.month.toString().padLeft(2, '0');
-    final d = date.day.toString().padLeft(2, '0');
-    return '${date.year}-$m-$d';
   }
 }
 

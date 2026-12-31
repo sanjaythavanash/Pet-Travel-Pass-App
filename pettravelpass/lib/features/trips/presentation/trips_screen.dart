@@ -1,55 +1,61 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/checklist_item.dart';
+import '../../../data/models/pet.dart';
+import '../../../data/models/trip.dart';
 import '../../../shared/widgets/app_page_container.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/status_badge.dart';
-import 'trip_sample_data.dart';
 
-/// Trip planning and travel readiness checklist UI (Phase 2 sample data).
+/// Persisted trip planning and interactive travel checklist screen.
 class TripsScreen extends StatefulWidget {
-  const TripsScreen({super.key, this.initialTrips});
-
-  final List<SampleTrip>? initialTrips;
+  const TripsScreen({super.key});
 
   @override
   State<TripsScreen> createState() => _TripsScreenState();
 }
 
 class _TripsScreenState extends State<TripsScreen> {
-  late List<SampleTrip> _trips;
+  final _searchCtrl = TextEditingController();
+  String _modeFilter = 'All';
 
   @override
-  void initState() {
-    super.initState();
-    _trips = List<SampleTrip>.from(widget.initialTrips ?? kSampleTrips);
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
-  Future<void> _openTripDetail(SampleTrip trip) async {
-    final updated = await Navigator.of(context).push<SampleTrip>(
-      MaterialPageRoute<SampleTrip>(
-        builder: (_) => TripDetailScreen(trip: trip),
+  void _openCreateTrip() {
+    final controller = AppScope.of(context);
+    if (controller.pets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add a pet first before planning a trip.'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _TripFormScreen(pets: controller.pets),
       ),
     );
-    if (updated != null && mounted) {
-      setState(() {
-        final idx = _trips.indexWhere((t) => t.id == updated.id);
-        if (idx >= 0) _trips[idx] = updated;
-      });
-    }
-  }
-
-  Future<void> _openCreateTrip() async {
-    final created = await Navigator.of(context).push<SampleTrip>(
-      MaterialPageRoute<SampleTrip>(builder: (_) => const TripFormScreen()),
-    );
-    if (created != null && mounted) {
-      setState(() => _trips.add(created));
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = controller.trips.where((trip) {
+      if (_modeFilter != 'All' && trip.travelMode != _modeFilter) return false;
+      if (q.isEmpty) return true;
+      return trip.title.toLowerCase().contains(q) ||
+          trip.destination.toLowerCase().contains(q) ||
+          controller.petNameById(trip.petId).toLowerCase().contains(q);
+    }).toList();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Trips')),
       floatingActionButton: FloatingActionButton.extended(
@@ -57,11 +63,11 @@ class _TripsScreenState extends State<TripsScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Plan trip'),
       ),
-      body: _trips.isEmpty
+      body: controller.trips.isEmpty
           ? EmptyStateView(
               icon: Icons.luggage_outlined,
               title: 'No trips planned',
-              message: 'Create a trip to organize dates, travel mode, pet assignment, and your checklist.',
+              message: 'Plan a trip and track checklist readiness locally on this device.',
               actionLabel: 'Plan trip',
               onAction: _openCreateTrip,
             )
@@ -70,17 +76,59 @@ class _TripsScreenState extends State<TripsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Sample trips (local database added in Phase 3)',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    TextField(
+                      controller: _searchCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: 'Search by title, destination, or pet',
+                        suffixIcon: _searchCtrl.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.clear),
+                                onPressed: () =>
+                                    setState(() => _searchCtrl.clear()),
+                              ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    for (final trip in _trips) ...[
-                      _TripCard(trip: trip, onTap: () => _openTripDetail(trip)),
-                      const SizedBox(height: AppSpacing.lg),
-                    ],
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      children: [
+                        for (final mode in const [
+                          'All',
+                          'Car',
+                          'Train',
+                          'Flight',
+                          'Bus',
+                          'Other',
+                        ])
+                          FilterChip(
+                            label: Text(mode),
+                            selected: _modeFilter == mode,
+                            onSelected: (_) =>
+                                setState(() => _modeFilter = mode),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (filtered.isEmpty)
+                      EmptyStateView(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching trips',
+                        message: 'Try clearing your search or travel mode.',
+                        actionLabel: 'Clear filters',
+                        onAction: () => setState(() {
+                          _searchCtrl.clear();
+                          _modeFilter = 'All';
+                        }),
+                      )
+                    else
+                      for (final trip in filtered) ...[
+                        _TripCard(trip: trip),
+                        const SizedBox(height: AppSpacing.lg),
+                      ],
                   ],
                 ),
               ),
@@ -90,25 +138,29 @@ class _TripsScreenState extends State<TripsScreen> {
 }
 
 class _TripCard extends StatelessWidget {
-  const _TripCard({required this.trip, required this.onTap});
+  const _TripCard({required this.trip});
 
-  final SampleTrip trip;
-  final VoidCallback onTap;
+  final Trip trip;
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final items = controller.checklistForTrip(trip.id);
+    final done = items.where((i) => i.isCompleted).length;
+    final progress = controller.tripProgress(trip.id);
+    final pct = (progress * 100).round();
     final theme = Theme.of(context);
-    final pct = (trip.progress * 100).round();
-    final tone = pct == 100
-        ? StatusTone.success
-        : pct >= 50
-        ? StatusTone.warning
-        : StatusTone.info;
 
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => TripDetailScreen(tripId: trip.id),
+            ),
+          );
+        },
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -119,19 +171,26 @@ class _TripCard extends StatelessWidget {
                   Expanded(
                     child: Text(trip.title, style: theme.textTheme.titleMedium),
                   ),
-                  StatusBadge(label: '$pct% ready', tone: tone),
+                  StatusBadge(
+                    label: '$pct% ready',
+                    tone: pct == 100
+                        ? StatusTone.success
+                        : pct >= 50
+                        ? StatusTone.warning
+                        : StatusTone.info,
+                  ),
                 ],
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '${trip.destination} • ${trip.travelMode} • ${trip.petName}',
+                '${trip.destination} • ${trip.travelMode} • ${controller.petNameById(trip.petId)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: AppSpacing.xxs),
               Text(
-                '${trip.startDate} to ${trip.endDate}',
+                '${ModelDates.formatDisplay(trip.startDate)} to ${ModelDates.formatDisplay(trip.endDate)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -139,14 +198,11 @@ class _TripCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.md),
               ClipRRect(
                 borderRadius: AppRadii.badge,
-                child: LinearProgressIndicator(
-                  value: trip.progress,
-                  minHeight: 8,
-                ),
+                child: LinearProgressIndicator(value: progress, minHeight: 8),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '${trip.completedCount} of ${trip.checklist.length} checklist items done',
+                '$done of ${items.length} checklist items done',
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -158,130 +214,216 @@ class _TripCard extends StatelessWidget {
 }
 
 class TripDetailScreen extends StatefulWidget {
-  const TripDetailScreen({super.key, required this.trip});
+  const TripDetailScreen({super.key, required this.tripId});
 
-  final SampleTrip trip;
+  final String tripId;
 
   @override
   State<TripDetailScreen> createState() => _TripDetailScreenState();
 }
 
 class _TripDetailScreenState extends State<TripDetailScreen> {
-  late List<SampleChecklistItem> _items;
+  final _newItemCtrl = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    _items = List<SampleChecklistItem>.from(widget.trip.checklist);
+  void dispose() {
+    _newItemCtrl.dispose();
+    super.dispose();
   }
 
-  SampleTrip get _current => SampleTrip(
-    id: widget.trip.id,
-    title: widget.trip.title,
-    destination: widget.trip.destination,
-    travelMode: widget.trip.travelMode,
-    petName: widget.trip.petName,
-    startDate: widget.trip.startDate,
-    endDate: widget.trip.endDate,
-    notes: widget.trip.notes,
-    checklist: _items,
-  );
+  Future<void> _addChecklistItem(String tripId, int nextOrder) async {
+    final label = _newItemCtrl.text.trim();
+    if (label.isEmpty) return;
+    await AppScope.of(context).saveChecklistItem(
+      ChecklistItem(
+        id: 'chk-${DateTime.now().microsecondsSinceEpoch}',
+        tripId: tripId,
+        label: label,
+        sortOrder: nextOrder,
+      ),
+    );
+    _newItemCtrl.clear();
+  }
+
+  Future<void> _confirmDelete(Trip trip) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${trip.title}"?'),
+        content: const Text(
+          'This removes the trip and its checklist from local storage.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await AppScope.of(context).deleteTrip(trip.id);
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final trip = _current;
-    final pct = (trip.progress * 100).round();
+    final controller = AppScope.of(context);
+    final trip = controller.trips
+        .where((t) => t.id == widget.tripId)
+        .firstOrNull;
+    if (trip == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Trip')),
+        body: const Center(child: Text('Trip not found.')),
+      );
+    }
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(trip);
-      },
-      child: Scaffold(
-        appBar: AppBar(title: Text(trip.title)),
-        body: SingleChildScrollView(
-          child: AppPageContainer(
-            maxWidth: AppSpacing.maxFormWidth + 120,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                trip.destination,
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
+    final items = controller.checklistForTrip(trip.id);
+    final progress = controller.tripProgress(trip.id);
+    final pct = (progress * 100).round();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(trip.title),
+        actions: [
+          IconButton(
+            tooltip: 'Edit trip',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      _TripFormScreen(pets: controller.pets, initialTrip: trip),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: 'Delete trip',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(trip),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        child: AppPageContainer(
+          maxWidth: AppSpacing.maxFormWidth + 120,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              trip.destination,
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            StatusBadge(
-                              label: '$pct% ready',
-                              tone: pct == 100
-                                  ? StatusTone.success
-                                  : StatusTone.warning,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text('Travel mode: ${trip.travelMode}'),
-                        Text('Pet: ${trip.petName}'),
-                        Text('Dates: ${trip.startDate} to ${trip.endDate}'),
-                        if (trip.notes != null && trip.notes!.isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          Text(trip.notes!),
-                        ],
-                        const SizedBox(height: AppSpacing.md),
-                        ClipRRect(
-                          borderRadius: AppRadii.badge,
-                          child: LinearProgressIndicator(
-                            value: trip.progress,
-                            minHeight: 8,
                           ),
-                        ),
+                          StatusBadge(
+                            label: '$pct% ready',
+                            tone: pct == 100
+                                ? StatusTone.success
+                                : StatusTone.warning,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text('Travel mode: ${trip.travelMode}'),
+                      Text('Pet: ${controller.petNameById(trip.petId)}'),
+                      Text(
+                        'Dates: ${ModelDates.formatDisplay(trip.startDate)} to ${ModelDates.formatDisplay(trip.endDate)}',
+                      ),
+                      if (trip.notes != null && trip.notes!.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(trip.notes!),
                       ],
-                    ),
+                      const SizedBox(height: AppSpacing.md),
+                      ClipRRect(
+                        borderRadius: AppRadii.badge,
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 8,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xl),
-                Text(
-                  'Preparation checklist',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.sm),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Text(
+                'Preparation checklist',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _newItemCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Add checklist item...',
+                      ),
+                      onSubmitted: (_) =>
+                          _addChecklistItem(trip.id, items.length),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  FilledButton(
+                    onPressed: () => _addChecklistItem(trip.id, items.length),
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (items.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(AppSpacing.lg),
+                    child: Text('No checklist items yet. Add one above.'),
+                  ),
+                )
+              else
                 Card(
                   child: Column(
                     children: [
-                      for (var i = 0; i < _items.length; i++) ...[
+                      for (var i = 0; i < items.length; i++) ...[
                         CheckboxListTile(
-                          value: _items[i].isDone,
+                          value: items[i].isCompleted,
                           title: Text(
-                            _items[i].label,
-                            style: _items[i].isDone
+                            items[i].label,
+                            style: items[i].isCompleted
                                 ? const TextStyle(
                                     decoration: TextDecoration.lineThrough,
                                   )
                                 : null,
                           ),
-                          onChanged: (checked) {
-                            setState(() {
-                              _items[i] = _items[i].copyWith(
-                                isDone: checked ?? false,
-                              );
-                            });
-                          },
+                          secondary: IconButton(
+                            tooltip: 'Remove item',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () =>
+                                controller.deleteChecklistItem(items[i].id),
+                          ),
+                          onChanged: (_) =>
+                              controller.toggleChecklistItem(items[i]),
                         ),
-                        if (i < _items.length - 1) const Divider(),
+                        if (i < items.length - 1) const Divider(),
                       ],
                     ],
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -289,22 +431,38 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 }
 
-class TripFormScreen extends StatefulWidget {
-  const TripFormScreen({super.key});
+class _TripFormScreen extends StatefulWidget {
+  const _TripFormScreen({required this.pets, this.initialTrip});
+
+  final List<Pet> pets;
+  final Trip? initialTrip;
 
   @override
-  State<TripFormScreen> createState() => _TripFormScreenState();
+  State<_TripFormScreen> createState() => _TripFormScreenState();
 }
 
-class _TripFormScreenState extends State<TripFormScreen> {
+class _TripFormScreenState extends State<_TripFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleCtrl = TextEditingController();
-  final _destinationCtrl = TextEditingController();
-  final _notesCtrl = TextEditingController();
-  String _mode = 'Car';
-  String _petName = 'Buddy';
-  DateTime _startDate = DateTime.now().add(const Duration(days: 7));
-  DateTime _endDate = DateTime.now().add(const Duration(days: 10));
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _destinationCtrl;
+  late final TextEditingController _notesCtrl;
+  late String _mode;
+  late String _petId;
+  late DateTime _startDate;
+  late DateTime _endDate;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.initialTrip;
+    _titleCtrl = TextEditingController(text: t?.title ?? '');
+    _destinationCtrl = TextEditingController(text: t?.destination ?? '');
+    _notesCtrl = TextEditingController(text: t?.notes ?? '');
+    _mode = t?.travelMode ?? 'Car';
+    _petId = t?.petId ?? widget.pets.first.id;
+    _startDate = t?.startDate ?? DateTime.now().add(const Duration(days: 7));
+    _endDate = t?.endDate ?? DateTime.now().add(const Duration(days: 10));
+  }
 
   @override
   void dispose() {
@@ -314,33 +472,58 @@ class _TripFormScreenState extends State<TripFormScreen> {
     super.dispose();
   }
 
-  String _fmt(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-  void _save() {
+  Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final trip = SampleTrip(
-      id: 'trip-${DateTime.now().microsecondsSinceEpoch}',
+    final now = DateTime.now();
+    final isNew = widget.initialTrip == null;
+    final tripId =
+        widget.initialTrip?.id ?? 'trip-${now.microsecondsSinceEpoch}';
+    final trip = Trip(
+      id: tripId,
+      petId: _petId,
       title: _titleCtrl.text.trim(),
       destination: _destinationCtrl.text.trim(),
       travelMode: _mode,
-      petName: _petName,
-      startDate: _fmt(_startDate),
-      endDate: _fmt(_endDate),
+      startDate: _startDate,
+      endDate: _endDate,
       notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-      checklist: const [
-        SampleChecklistItem(id: 'def-1', label: 'Pack vaccination records'),
-        SampleChecklistItem(id: 'def-2', label: 'Confirm pet-friendly stay'),
-        SampleChecklistItem(id: 'def-3', label: 'Pack food, water & carrier'),
-      ],
+      createdAt: widget.initialTrip?.createdAt ?? now,
+      updatedAt: now,
     );
-    Navigator.of(context).pop(trip);
+    await AppScope.of(context).saveTrip(
+      trip,
+      initialItems: isNew
+          ? [
+              ChecklistItem(
+                id: 'chk-$tripId-1',
+                tripId: tripId,
+                label: 'Pack vaccination records',
+                sortOrder: 0,
+              ),
+              ChecklistItem(
+                id: 'chk-$tripId-2',
+                tripId: tripId,
+                label: 'Confirm pet-friendly stay',
+                sortOrder: 1,
+              ),
+              ChecklistItem(
+                id: 'chk-$tripId-3',
+                tripId: tripId,
+                label: 'Pack food, water & carrier',
+                sortOrder: 2,
+              ),
+            ]
+          : null,
+    );
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan a trip')),
+      appBar: AppBar(
+        title: Text(widget.initialTrip == null ? 'Plan a trip' : 'Edit trip'),
+      ),
       body: SingleChildScrollView(
         child: AppPageContainer(
           maxWidth: AppSpacing.maxFormWidth,
@@ -351,20 +534,14 @@ class _TripFormScreenState extends State<TripFormScreen> {
               children: [
                 TextFormField(
                   controller: _titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Trip title *',
-                    hintText: 'e.g. Mountain Retreat',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Trip title *'),
                   validator: (v) =>
                       v == null || v.trim().isEmpty ? 'Enter a title.' : null,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
                   controller: _destinationCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Destination *',
-                    hintText: 'e.g. Ooty',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Destination *'),
                   validator: (v) => v == null || v.trim().isEmpty
                       ? 'Enter a destination.'
                       : null,
@@ -382,13 +559,16 @@ class _TripFormScreenState extends State<TripFormScreen> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 DropdownButtonFormField<String>(
-                  initialValue: _petName,
+                  initialValue: _petId,
                   decoration: const InputDecoration(labelText: 'Selected pet'),
-                  items: const ['Buddy', 'Luna', 'Milo']
-                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                  items: widget.pets
+                      .map(
+                        (p) =>
+                            DropdownMenuItem(value: p.id, child: Text(p.name)),
+                      )
                       .toList(),
                   onChanged: (v) {
-                    if (v != null) setState(() => _petName = v);
+                    if (v != null) setState(() => _petId = v);
                   },
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -398,7 +578,9 @@ class _TripFormScreenState extends State<TripFormScreen> {
                   children: [
                     OutlinedButton.icon(
                       icon: const Icon(Icons.date_range_outlined),
-                      label: Text('Start: ${_fmt(_startDate)}'),
+                      label: Text(
+                        'Start: ${ModelDates.formatDisplay(_startDate)}',
+                      ),
                       onPressed: () async {
                         final picked = await showDatePicker(
                           context: context,
@@ -418,7 +600,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.event_outlined),
-                      label: Text('End: ${_fmt(_endDate)}'),
+                      label: Text('End: ${ModelDates.formatDisplay(_endDate)}'),
                       onPressed: () async {
                         final picked = await showDatePicker(
                           context: context,
@@ -426,9 +608,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
                           firstDate: _startDate,
                           lastDate: DateTime(2035),
                         );
-                        if (picked != null) {
-                          setState(() => _endDate = picked);
-                        }
+                        if (picked != null) setState(() => _endDate = picked);
                       },
                     ),
                   ],

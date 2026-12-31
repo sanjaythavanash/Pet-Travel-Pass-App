@@ -1,24 +1,190 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/state/app_scope.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../services/backup_service.dart';
 import '../../../shared/widgets/app_page_container.dart';
 
-/// Local-only Settings, privacy explanation, and Help/About screen.
+/// Local-only Settings, backup/restore data management, privacy & Help/About.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
-    this.extraDataManagementSection,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
-  final Widget? extraDataManagementSection;
+
+  Future<void> _showExportDialog(BuildContext context) async {
+    final controller = AppScope.of(context);
+    final jsonText = BackupService.encode(
+      pets: controller.pets,
+      healthRecords: controller.healthRecords,
+      documents: controller.documents,
+      trips: controller.trips,
+      checklistItems: controller.checklistItems,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Export local JSON backup'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              jsonText,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('Copy JSON'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: jsonText));
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Backup JSON copied to clipboard.'),
+                  ),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showImportDialog(BuildContext context) async {
+    final textCtrl = TextEditingController();
+    var replaceExisting = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Import JSON backup'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: textCtrl,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'Paste backup JSON',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: replaceExisting,
+                    onChanged: (v) =>
+                        setState(() => replaceExisting = v ?? false),
+                    title: const Text('Replace existing local data'),
+                    subtitle: const Text(
+                      'Leave unchecked to merge records safely.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Validate & import'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) {
+      textCtrl.dispose();
+      return;
+    }
+
+    try {
+      final snapshot = BackupService.decodeAndValidate(textCtrl.text);
+      await AppScope.of(context).importSnapshot(
+        pets: snapshot.pets,
+        healthRecords: snapshot.healthRecords,
+        documents: snapshot.documents,
+        trips: snapshot.trips,
+        checklistItems: snapshot.checklistItems,
+        replaceExisting: replaceExisting,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Imported ${snapshot.pets.length} pets and ${snapshot.trips.length} trips.',
+            ),
+          ),
+        );
+      }
+    } on BackupValidationException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import rejected: ${error.message}')),
+        );
+      }
+    } finally {
+      textCtrl.dispose();
+    }
+  }
+
+  Future<void> _confirmClearAll(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear all local data?'),
+        content: const Text(
+          'This permanently deletes all pets, health records, travel documents, trips, and checklists from this device or browser.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Clear all'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await AppScope.of(context).clearAllLocalData();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('All local data cleared.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.maybeOf(context);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -68,9 +234,77 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              if (extraDataManagementSection != null) ...[
+              if (controller != null) ...[
                 const SizedBox(height: AppSpacing.xl),
-                extraDataManagementSection!,
+                Text(
+                  'Local data management',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.storage_outlined),
+                        title: const Text('Stored locally on this device'),
+                        subtitle: Text(
+                          '${controller.pets.length} pets • ${controller.healthRecords.length} health records • ${controller.documents.length} documents • ${controller.trips.length} trips',
+                        ),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.download_outlined),
+                        title: const Text('Export JSON backup'),
+                        subtitle: const Text(
+                          'Copy all offline records as validated JSON.',
+                        ),
+                        onTap: () => _showExportDialog(context),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.upload_outlined),
+                        title: const Text('Import JSON backup'),
+                        subtitle: const Text(
+                          'Validate and merge or replace from a JSON backup.',
+                        ),
+                        onTap: () => _showImportDialog(context),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.auto_awesome_outlined),
+                        title: const Text('Load sample data'),
+                        subtitle: const Text(
+                          'Add example pets, records, and a trip locally.',
+                        ),
+                        onTap: () async {
+                          await controller.loadDemoData();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Sample data added locally.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      const Divider(),
+                      ListTile(
+                        leading: Icon(
+                          Icons.delete_forever_outlined,
+                          color: theme.colorScheme.error,
+                        ),
+                        title: Text(
+                          'Clear all local data',
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                        subtitle: const Text(
+                          'Permanently delete all locally saved records.',
+                        ),
+                        onTap: () => _confirmClearAll(context),
+                      ),
+                    ],
+                  ),
+                ),
               ],
               const SizedBox(height: AppSpacing.xl),
               Text(
@@ -103,19 +337,19 @@ class SettingsScreen extends StatelessWidget {
               Card(
                 child: Column(
                   children: [
-                    ListTile(
-                      leading: const Icon(Icons.help_outline),
-                      title: const Text('How to use PetTravelPass'),
-                      subtitle: const Text(
+                    const ListTile(
+                      leading: Icon(Icons.help_outline),
+                      title: Text('How to use PetTravelPass'),
+                      subtitle: Text(
                         'Add your pets, record vaccinations and travel document expiry dates, then plan trips with checklists to track readiness offline.',
                       ),
                     ),
                     const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.devices_outlined),
-                      title: const Text('Platform notes (Android & Web)'),
-                      subtitle: const Text(
-                        'Both Android and Web store records locally. Clearing browser storage removes web data, so keep regular JSON backups once exported.',
+                    const ListTile(
+                      leading: Icon(Icons.devices_outlined),
+                      title: Text('Platform notes (Android & Web)'),
+                      subtitle: Text(
+                        'Android stores data in SQLite app storage; Web stores data in SQLite WASM / IndexedDB inside your browser profile. Export a JSON backup before clearing browser data.',
                       ),
                     ),
                     const Divider(),
