@@ -19,10 +19,9 @@ void main() {
     final navBar = find.byType(NavigationBar);
     await tester.tap(find.descendant(of: navBar, matching: find.text('Pets')));
     await tester.pumpAndSettle();
+    expect(find.text('Milo'), findsOneWidget);
     expect(
-      find.text(
-        'Manage profiles, photos, breeds, microchip IDs, and owner details.',
-      ),
+      find.text('Sample pet profiles (local database added in Phase 3)'),
       findsOneWidget,
     );
 
