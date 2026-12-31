@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../features/health/presentation/health_documents_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/pets/presentation/pet_list_screen.dart';
 import 'app_destination.dart';
@@ -47,11 +48,7 @@ class _AppShellState extends State<AppShell> {
     return [
       HomeScreen(title: AppConstants.appName, onNavigate: _selectDestination),
       const PetListScreen(),
-      const DestinationPlaceholderScreen(
-        title: 'Health & Docs',
-        description: 'Track vaccinations, vet checks, certificates, and travel documents offline.',
-        icon: Icons.medical_services_rounded,
-      ),
+      const HealthDocumentsScreen(),
       const DestinationPlaceholderScreen(
         title: 'Trips',
         description:
